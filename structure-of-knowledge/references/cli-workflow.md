@@ -26,6 +26,12 @@ Require the version suffix `(rust)`. If verification fails, report the limitatio
 instead of using an unverified or stale executable.
 Installed skills contain only the compiled CLI, not Cargo sources.
 
+When the user asks to check or apply updates, use the installed executable's
+`update --check` or `update` command. These inspect or replace the skill and CLI
+together using the installation receipt. Do not run update checks during ordinary
+research. Source and pinned installations require an explicit `--release` to
+switch versions; preserve local edits unless their replacement is requested.
+
 Before an unfamiliar command, run `"$SOK_CLI" <command> --help`; for ingestion,
 use `"$SOK_CLI" ingest last --help`. Follow the displayed flags rather than guessing.
 Use the resolved executable consistently. From a checkout, a single command can

@@ -1,5 +1,5 @@
 name: structure-of-knowledge
-version: 0.4.0
+version: 0.5.0
 purpose: >
   Evidence-grounded harness for mapping an unfamiliar field into its knowledge
   structure, source roles, and a reader-fit artifact architecture, with learning
@@ -143,6 +143,7 @@ agent_cli:
     access_status values are metadata-only unless an explicit downloader flag
     permits them; flags do not grant legal access to restricted content.
   commands:
+    update: Check or install a matched skill and CLI release using installation receipts; explicit only.
     init: Create an agent workspace with brief, tasks, separate scaffold.md, compatible report.md starting canvas, source manifest, downloads, notes, and logs.
     brief: Generate a standalone agent handoff brief.
     scaffold: Generate a source-review and report-architecture discovery canvas with a provisional field-name lens.

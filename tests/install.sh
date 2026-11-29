@@ -26,18 +26,16 @@ fixture_root="$tmp_dir/SoK-test"
 source_archive="$tmp_dir/source.tar.gz"
 mkdir -p "$fixture_root"
 
-tar -C "$repository_root" \
-  --exclude='./.git' \
-  --exclude='./.private' \
-  --exclude='./.crack' \
-  --exclude='./cli/target' \
-  --exclude='./dist' \
-  -cf - . |
+# Include only public source inputs, never local research or private directories.
+COPYFILE_DISABLE=1 tar -C "$repository_root" \
+  --exclude='target' --exclude='.DS_Store' --exclude='._*' \
+  -cf - LICENSE cli structure-of-knowledge |
   tar -C "$fixture_root" -xf -
 tar -C "$tmp_dir" -czf "$source_archive" SoK-test
 
-codex_home="$tmp_dir/codex-home"
+codex_home="$tmp_dir/codex home"
 CODEX_HOME="$codex_home" \
+  SOK_SOURCE_COMMIT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   SOK_SOURCE_URL="file://$source_archive" \
   SOK_BUILD_TARGET_DIR="$repository_root/cli/target" \
   sh "$repository_root/install.sh" --ref test-ref
@@ -54,9 +52,10 @@ test ! -e "$installed/target"
 touch "$installed/stale-file"
 CODEX_HOME="$codex_home" \
   SOK_REF="environment-ref" \
+  SOK_SOURCE_COMMIT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   SOK_SOURCE_URL="file://$source_archive" \
   SOK_BUILD_TARGET_DIR="$repository_root/cli/target" \
-  sh "$repository_root/install.sh" --ref test-ref
+  sh "$repository_root/install.sh" --ref test-ref --force
 test ! -e "$installed/stale-file"
 
 bad_fixture_root="$tmp_dir/SoK-bad"
@@ -64,8 +63,9 @@ bad_source_archive="$tmp_dir/bad-source.tar.gz"
 mkdir -p "$bad_fixture_root"
 tar -C "$tmp_dir" -czf "$bad_source_archive" SoK-bad
 
-bad_codex_home="$tmp_dir/bad-codex-home"
+bad_codex_home="$tmp_dir/bad-codex home"
 if CODEX_HOME="$bad_codex_home" \
+  SOK_SOURCE_COMMIT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   SOK_SOURCE_URL="file://$bad_source_archive" \
   sh "$repository_root/install.sh" --ref test-ref >/dev/null 2>&1; then
   printf 'installer accepted an incomplete source archive\n' >&2
@@ -73,4 +73,8 @@ if CODEX_HOME="$bad_codex_home" \
 fi
 test ! -e "$bad_codex_home/skills/structure-of-knowledge"
 
-printf 'Installer integration test passed.\n'
+test -f "$installed/.sok-install.json"
+"$installed/bin/sok" distribution verify --bundle-dir "$installed"
+"$installed/bin/sok" update --check | grep 'installation is source'
+sh "$repository_root/tests/install-binary.sh"
+printf 'Installer integration tests passed.\n'

@@ -77,11 +77,16 @@ length are separate choices.
 **Make evidence traceable.** Cataloging a source records that it exists. Reviewed
 support connects a claim to a source passage or support note and a review date.
 Supporting, qualifying, and contradicting evidence have different meanings;
-uncertainty and disagreement remain part of the record.
+conflict reviews explain how opposing evidence affects a claim while keeping
+uncertainty and disagreement visible.
 
 **Maintain continuity during long research.** The skill guides the agent to keep a
 compact research-state record and revisit relevant evidence, assumptions, decisions,
-and unresolved disputes before synthesis or resumption.
+and unresolved disputes before synthesis or resumption. For delegated work, bounded
+work orders define a task and its allowed changes; workers return proposals that
+are validated before acceptance. See the
+[collaboration guide](structure-of-knowledge/references/agent-collaboration.md)
+for handoffs and work exchanges.
 
 See the [research protocol](structure-of-knowledge/references/research-protocol.md)
 for the detailed approach.
@@ -121,60 +126,51 @@ flowchart TD
 The agent performs the research and chooses the architecture. The CLI checks
 structured records, references, evidence metadata, and other artifact contracts.
 
-## Recent Functional Changes
-
-- **Field-native reports.** New `sok-report/v2` exports preserve field elements and
-  an explicit architecture decision. Authored narrative sections retain their
-  order; legacy concept/method arrays remain compatibility views. Reports can
-  follow a causal system, debate, chronology, case comparison, or another
-  evidence-grounded structure.
-- **More precise relationships.** Relations such as `supports`, `qualifies`,
-  `contradicts`, `part_of`, and `represented_by` retain distinct meanings.
-  Assertions with different identities, descriptions, or sources remain separate.
-- **Explicit conflict review.** A claim can record how opposing evidence affects
-  its interpretation. A valid conflict review can acknowledge a dispute without
-  treating the opposing evidence as affirmative support.
-- **Reuse across reports.** `export-graph` produces a portable snapshot with
-  report-scoped identities, revision hashes, and evidence provenance. Reviewed
-  identity links can connect entities across reports without merging them by name.
-- **Structured handoffs and continuity.** Optional typed core inputs and
-  WorkOrder/WorkResult exchanges support bounded collaboration. Research-state
-  guidance preserves the assumptions and unresolved questions needed to resume
-  longer investigations.
-
-Public report v1 inputs remain readable. The
-[machine contract](structure-of-knowledge/references/machine-contract.md) describes
-optional inputs and compatibility; the
-[graph contract](specs/graph-interchange.md) describes snapshot semantics and limits.
-Older tools may not understand the newly supported relation kinds.
-
 ## Install or Update
 
-On macOS or Linux, the installer requires Rust with Cargo, `curl`, and `tar`.
-It downloads the selected Git revision, builds the CLI, and installs the skill and CLI
-together in the Codex skills directory at `${CODEX_HOME:-$HOME/.codex}/skills/structure-of-knowledge`.
+The installer downloads a complete release containing the skill and its matching
+Rust CLI. Prebuilt bundles support Apple Silicon and Intel Macs (macOS 13 or newer)
+and x86-64 Linux (Ubuntu 22.04 or newer). You need `curl` and `tar`; Rust is only
+needed for source builds. Automated Windows installation is not yet supported.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/perhyper/SoK/main/install.sh | sh
 ```
 
-Run the installer again to update. To select a branch, tag, or commit, pass
-`--ref <revision>` to the installer. Automated Windows installation is not yet
-supported.
-
-From a local checkout, install that checkout's skill and compiled CLI together:
-
-```bash
-make install
-```
-
-Verify the installed executable:
+The skill and executable are installed together under
+`${CODEX_HOME:-$HOME/.codex}/skills/structure-of-knowledge`. Verify the installation,
+check for a newer release, or apply an update:
 
 ```bash
 SOK_CLI="${CODEX_HOME:-$HOME/.codex}/skills/structure-of-knowledge/bin/sok"
 "$SOK_CLI" --version
-"$SOK_CLI" --help
+"$SOK_CLI" update --check
+"$SOK_CLI" update
 ```
+
+Checks compare the installed version, commit, and file hashes with the latest
+stable release. Updates replace the skill and CLI together and keep the previous
+installation as a backup. Local edits require `--force` before replacement.
+Checks are explicit: research commands do not contact the update service, and no
+background updater is installed.
+
+To pin a release, add `--release vX.Y.Z` to the installer or `sok update`. Pinned
+and source installations change releases only when you explicitly select one.
+Rerun the default installer to return to the latest stable channel. For an older
+installation without an update receipt, back up any edits and rerun the installer
+with `sh -s -- --force` instead of `sh`.
+
+To build a branch, tag, or commit, use a stable Rust toolchain with Cargo:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/perhyper/SoK/main/install.sh | sh -s -- --source --ref main
+```
+
+From a local checkout, `make install` builds and installs that checkout as a source
+installation. Use `make install INSTALL_FLAGS=--force` to replace locally edited
+installed files. The portable skill-only release archive contains no CLI; choose
+a platform bundle for a complete installation. See the
+[distribution contract](specs/distribution.md) for receipts, recovery, and publishing.
 
 ## Start a Research Task
 
@@ -208,6 +204,10 @@ that working material for another agent to continue.
 
 ## From Findings to a Report
 
+Reports can follow a causal system, debate, chronology, case comparison, or another
+structure suited to the field. Their field elements, architecture decisions, and
+narrative order are preserved in JSON and HTML.
+
 After research and composition, use the resolved `$SOK_CLI` from either setup above:
 
 ```bash
@@ -234,10 +234,16 @@ inputs identify structured surfaces without imposing a universal table of conten
 Private planning context and run/work metadata remain outside the public report.
 
 See the [output contract](structure-of-knowledge/references/output-contract.md)
-for authoring formats and the
+for authoring formats, the
+[machine contract](structure-of-knowledge/references/machine-contract.md) for
+optional typed inputs and compatibility, and the
 [CLI workflow](structure-of-knowledge/references/cli-workflow.md) for command details.
 
 ## Connect Findings Across Reports
+
+Graph snapshots connect findings across reports while preserving their sources
+and the meaning of each relationship. They are rebuildable views of validated
+reports, with distinct assertions kept separate.
 
 Create a collection manifest alongside your reports:
 
@@ -259,8 +265,9 @@ Input reports must pass strict validation. Each entity is scoped to its report
 and exact revision; equal names or local IDs do not imply equivalence. Explicitly
 reviewed links can record equivalence, relatedness, or difference across reports.
 
-See the [graph input schema](specs/sok-graph-input.schema.json) for the manifest and
-identity-link format.
+See the [graph contract](specs/graph-interchange.md) for snapshot semantics and
+limits, and the [graph input schema](specs/sok-graph-input.schema.json) for the
+manifest and identity-link format.
 
 ## Other Tools
 

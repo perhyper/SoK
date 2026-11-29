@@ -1,214 +1,76 @@
 #!/bin/sh
-
+# Install a complete, platform-specific stable release without requiring Rust.
 set -eu
-
 repository="${SOK_REPOSITORY:-perhyper/SoK}"
-source_ref="${SOK_REF:-main}"
-source_url="${SOK_SOURCE_URL:-}"
-codeload_url="${SOK_CODELOAD_URL:-https://codeload.github.com}"
-build_target_dir="${SOK_BUILD_TARGET_DIR:-}"
-
-tmp_dir=""
-staging_dir=""
-backup_dir=""
-install_dir=""
-
-usage() {
-  cat <<'EOF'
-Build and install Structure of Knowledge from a Git ref.
-
-Usage:
-  install.sh [--ref REF]
-
-Options:
-  --ref REF      Install a branch, tag, or commit (default: main).
-  -h, --help     Show this help.
-
-Environment:
-  CODEX_HOME     Codex home directory (default: $HOME/.codex).
-  SOK_REF        Git ref to install; overridden by --ref.
-  SOK_REPOSITORY GitHub repository (default: perhyper/SoK).
-
-Requirements:
-  A stable Rust toolchain with Cargo, curl, and tar.
-EOF
-}
-
-die() {
-  printf 'sok installer: %s\n' "$*" >&2
-  exit 1
-}
-
-cleanup() {
-  if [ -n "$staging_dir" ] && [ -d "$staging_dir" ]; then
-    rm -rf "$staging_dir"
-  fi
-  if [ -n "$backup_dir" ] &&
-    { [ -e "$backup_dir" ] || [ -L "$backup_dir" ]; }; then
-    if [ -n "$install_dir" ] && [ ! -e "$install_dir" ]; then
-      mv "$backup_dir" "$install_dir" 2>/dev/null || true
-    else
-      rm -rf "$backup_dir"
-    fi
-  fi
-  if [ -n "$tmp_dir" ] && [ -d "$tmp_dir" ]; then
-    rm -rf "$tmp_dir"
-  fi
-}
-
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
-
+release=""
+source_ref="${SOK_REF:-}"
+force=""
+source_mode=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --ref)
-      [ "$#" -ge 2 ] || die "--ref requires a value"
-      source_ref="$2"
-      shift 2
-      ;;
-    --ref=*)
-      source_ref="${1#*=}"
-      shift
-      ;;
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    *)
-      die "unknown argument: $1"
-      ;;
+    --source) source_mode=1; shift ;;
+    --ref) [ "$#" -ge 2 ] || exit 2; source_ref="$2"; source_mode=1; shift 2 ;;
+    --release) [ "$#" -ge 2 ] || exit 2; release="$2"; shift 2 ;;
+    --force) force=--force; shift ;;
+    -h|--help)
+      printf '%s\n' 'Usage: install.sh [--release vX.Y.Z] [--force] | [--source] [--ref REF]' \
+        'Default: latest stable binary release. --release pins that version.' \
+        '--source/--ref builds with Cargo. --force replaces edited or legacy installs.'
+      exit 0 ;;
+    *) printf 'Unknown argument: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
-
-for command_name in cargo curl tar awk grep mktemp uname; do
-  command -v "$command_name" >/dev/null 2>&1 ||
-    die "required command not found: $command_name"
-done
-
-case "$(uname -s)" in
-  Darwin | Linux)
-    ;;
-  *)
-    die "unsupported operating system: $(uname -s); use the manual installation instructions"
-    ;;
-esac
-
-case "$source_ref" in
-  "" | -* | /* | *..*)
-    die "invalid Git ref: $source_ref"
-    ;;
-esac
-
-printf '%s\n' "$source_ref" |
-  grep -Eq '^[0-9A-Za-z][0-9A-Za-z._/-]*$' ||
-  die "invalid Git ref: $source_ref"
-
-if [ -z "$source_url" ]; then
-  source_url="$codeload_url/$repository/tar.gz/$source_ref"
+case "$repository" in *[!a-zA-Z0-9._/-]*|/*|*..*) echo 'Invalid repository' >&2; exit 2 ;; esac
+[ -z "$source_ref" ] || source_mode=1
+[ -z "$release" ] || [ -z "$source_mode" ] || { echo 'Choose --release or --source/--ref' >&2; exit 2; }
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/sok-bootstrap.XXXXXX")"
+trap 'rm -rf "$tmp_dir"' EXIT
+trap 'exit 1' HUP INT TERM
+if [ -n "$source_mode" ]; then
+  # A local checkout uses its own helper; curl-piped installs fetch the helper.
+  script_dir="$(CDPATH= cd "$(dirname "$0")" 2>/dev/null && pwd)"
+  helper="$script_dir/scripts/install-source.sh"
+  if [ ! -f "$helper" ]; then
+    helper="$tmp_dir/install-source.sh"
+    curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
+      "https://raw.githubusercontent.com/$repository/main/scripts/install-source.sh" -o "$helper"
+  fi
+  set -- --ref "${source_ref:-main}"
+  [ -z "$force" ] || set -- "$@" "$force"
+  sh "$helper" "$@"
+  exit 0
 fi
-
-tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/sok-install.XXXXXX")"
-source_archive="$tmp_dir/source.tar.gz"
-source_root="$tmp_dir/source"
-
-printf 'Downloading %s@%s\n' "$repository" "$source_ref"
-curl -fsSL --retry 3 --connect-timeout 15 \
-  "$source_url" \
-  -o "$source_archive" ||
-  die "could not download source from $source_url"
-
-archive_paths_are_safe() {
-  tar -tzf "$1" |
-    awk '
-      /^\// { unsafe = 1 }
-      {
-        count = split($0, parts, "/")
-        for (part_index = 1; part_index <= count; part_index++) {
-          if (parts[part_index] == "..") {
-            unsafe = 1
-          }
-        }
-      }
-      END { exit unsafe }
-    '
-}
-
-archive_paths_are_safe "$source_archive" ||
-  die "unsafe path found in the source archive"
-
-mkdir -p "$source_root"
-tar -xzf "$source_archive" --strip-components=1 -C "$source_root"
-
-cli_manifest="$source_root/cli/Cargo.toml"
-skill_source="$source_root/structure-of-knowledge"
-
-[ -f "$cli_manifest" ] ||
-  die "the selected ref does not contain cli/Cargo.toml"
-[ -f "$source_root/cli/Cargo.lock" ] ||
-  die "the selected ref does not contain cli/Cargo.lock"
-[ -f "$skill_source/SKILL.md" ] ||
-  die "the selected ref does not contain structure-of-knowledge/SKILL.md"
-
-if [ -z "$build_target_dir" ]; then
-  build_target_dir="$tmp_dir/target"
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) target=aarch64-apple-darwin ;;
+  Darwin-x86_64) target=x86_64-apple-darwin ;;
+  Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
+  *) echo 'No binary for this platform; use --source with a Rust toolchain.' >&2; exit 1 ;;
+esac
+base_url="https://github.com/$repository/releases"
+pinned="$release"
+if [ -z "$release" ]; then
+  latest_url="$(curl -fsSL --retry 3 --connect-timeout 15 --max-time 60 -o /dev/null -w '%{url_effective}' "$base_url/latest")"
+  release="${latest_url##*/}"
 fi
-
-printf 'Building the Rust CLI\n'
-CARGO_TARGET_DIR="$build_target_dir" \
-  cargo build --locked --release --manifest-path "$cli_manifest" --bin sok
-
-cli_source="$build_target_dir/release/sok"
-[ -f "$cli_source" ] ||
-  die "Cargo completed without producing the sok executable"
-
-crate_version="$(
-  awk -F '"' '
-    /^version = "[^"]+"/ {
-      print $2
-      exit
+printf '%s\n' "$release" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$' || { echo 'Invalid release tag' >&2; exit 1; }
+asset="sok-$release-$target.tar.gz"
+for suffix in '' .sha256; do
+  curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
+    "$base_url/download/$release/$asset$suffix" -o "$tmp_dir/$asset$suffix" || {
+      echo "Release $release has no complete bundle for $target. Use --source or select a newer release." >&2; exit 1;
     }
-  ' "$cli_manifest"
-)"
-[ -n "$crate_version" ] ||
-  die "could not read the CLI version from cli/Cargo.toml"
-
-expected_cli_version="sok $crate_version (rust)"
-actual_cli_version="$("$cli_source" --version)" ||
-  die "the built CLI could not be executed"
-[ "$actual_cli_version" = "$expected_cli_version" ] ||
-  die "CLI version mismatch: expected '$expected_cli_version', got '$actual_cli_version'"
-
-if [ -n "${CODEX_HOME:-}" ]; then
-  codex_home="$CODEX_HOME"
+done
+expected="$(awk 'NR == 1 {print $1}' "$tmp_dir/$asset.sha256")"
+if command -v shasum >/dev/null 2>&1; then
+  actual="$(shasum -a 256 "$tmp_dir/$asset" | awk '{print $1}')"
 else
-  [ -n "${HOME:-}" ] || die "HOME or CODEX_HOME must be set"
-  codex_home="$HOME/.codex"
+  actual="$(sha256sum "$tmp_dir/$asset" | awk '{print $1}')"
 fi
-
-skills_dir="$codex_home/skills"
-install_dir="$skills_dir/structure-of-knowledge"
-mkdir -p "$skills_dir"
-staging_dir="$(mktemp -d "$skills_dir/.structure-of-knowledge.XXXXXX")"
-
-tar -C "$skill_source" -cf - . | tar -C "$staging_dir" -xf -
-mkdir -p "$staging_dir/bin"
-cp "$cli_source" "$staging_dir/bin/sok"
-chmod 0755 "$staging_dir/bin/sok"
-
-if [ -e "$install_dir" ] || [ -L "$install_dir" ]; then
-  backup_dir="$(mktemp -d "$skills_dir/.structure-of-knowledge.backup.XXXXXX")"
-  rmdir "$backup_dir"
-  mv "$install_dir" "$backup_dir"
-fi
-
-mv "$staging_dir" "$install_dir"
-staging_dir=""
-
-if [ -n "$backup_dir" ]; then
-  rm -rf "$backup_dir"
-  backup_dir=""
-fi
-
-printf 'Installed SoK %s from %s@%s\n' "$crate_version" "$repository" "$source_ref"
-printf 'Skill: %s\n' "$install_dir"
-printf 'CLI:   %s\n' "$install_dir/bin/sok"
+[ "$expected" = "$actual" ] || { echo 'Archive checksum mismatch' >&2; exit 1; }
+# Bootstrap only the CLI. It performs bounded, traversal-safe extraction itself.
+tar -xOzf "$tmp_dir/$asset" structure-of-knowledge/bin/sok > "$tmp_dir/sok"
+chmod 0755 "$tmp_dir/sok"
+set -- distribution bootstrap --archive "$tmp_dir/$asset" --expected-release "$release"
+[ -z "$pinned" ] || set -- "$@" --release "$pinned"
+[ -z "$force" ] || set -- "$@" "$force"
+"$tmp_dir/sok" "$@"

@@ -83,11 +83,14 @@ jobs:
             exit 1
           fi
 
-      - name: Test source installer
+      - name: Test source and binary installers
         working-directory: .
         shell: bash
         run: |
           set -euo pipefail
           sh -n install.sh
+          sh -n scripts/install-source.sh
+          sh -n scripts/install-local.sh
           sh -n tests/install.sh
+          sh -n tests/install-binary.sh
           make test-install

@@ -4,6 +4,7 @@ mod checks;
 mod cli;
 mod commands;
 pub mod core;
+mod distribution;
 mod downloader;
 pub mod eval;
 mod graph;
